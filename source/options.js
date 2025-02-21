@@ -1,103 +1,90 @@
 (function () {
 
-	// setTimeout() return value
-	let disablePopupTimeout;
+    // Timeout value for disable-popup message.
+    let disablePopupTimeout;
 
-	function save_options()
-	{
-		localStorage["xdebugIdeKey"] = document.getElementById("idekey").value;
-		localStorage["xdebugTraceTrigger"] = document.getElementById("tracetrigger").value;
-		localStorage["xdebugProfileTrigger"] = document.getElementById("profiletrigger").value;
-		localStorage.xdebugDisablePopup = document.getElementById('disable-popup').checked ? '1' : '0';
-	}
+    function save_options() {
+        // Build the settings object from the current form values.
+        var options = {
+            xdebugIdeKey: document.getElementById("idekey").value,
+            xdebugTraceTrigger: document.getElementById("tracetrigger").value,
+            xdebugProfileTrigger: document.getElementById("profiletrigger").value,
+            xdebugDisablePopup: document.getElementById('disable-popup').checked ? '1' : '0'
+        };
+        // Save settings using chrome.storage.local.set.
+        chrome.storage.local.set(options, function() {
+            console.log("Options saved.");
+        });
+    }
 
-	function restore_options()
-	{
-		// Restore IDE Key
-		idekey = localStorage["xdebugIdeKey"];
+    function restore_options() {
+        // Retrieve stored settings.
+        chrome.storage.local.get(
+            ["xdebugIdeKey", "xdebugTraceTrigger", "xdebugProfileTrigger", "xdebugDisablePopup"],
+            function(data) {
+                var idekey = data.xdebugIdeKey || "XDEBUG_ECLIPSE";
 
-		if (!idekey)
-		{
-			idekey = "XDEBUG_ECLIPSE";
-		}
+                if (idekey === "XDEBUG_ECLIPSE" || idekey === "netbeans-xdebug" ||
+                    idekey === "macgdbp" || idekey === "PHPSTORM") {
+                    $("#ide").val(idekey);
+                    $("#idekey").prop('disabled', true);
+                } else {
+                    $("#ide").val("null");
+                    $("#idekey").prop('disabled', false);
+                }
+                $('#idekey').val(idekey);
 
-		if (idekey == "XDEBUG_ECLIPSE" || idekey == "netbeans-xdebug" || idekey == "macgdbp" || idekey == "PHPSTORM")
-		{
-			$("#ide").val(idekey);
-			$("#idekey").prop('disabled', true);
-		}
-		else
-		{
-			$("#ide").val("null");
-			$("#idekey").prop('disabled', false);
-		}
-		$('#idekey').val(idekey);
+                // Restore Trace Trigger.
+                var traceTrigger = data.xdebugTraceTrigger;
+                $("#tracetrigger").val((traceTrigger !== undefined && traceTrigger !== null) ? traceTrigger : "");
 
-		// Restore Trace Triggers
-		var traceTrigger = localStorage["xdebugTraceTrigger"];
-		if (traceTrigger !== null)	{
-			$("#tracetrigger").val(traceTrigger);
-		} else {
-			$("#tracetrigger").val(null);
-		}
+                // Restore Profile Trigger.
+                var profileTrigger = data.xdebugProfileTrigger;
+                $("#profiletrigger").val((profileTrigger !== undefined && profileTrigger !== null) ? profileTrigger : "");
 
-		// Restore Profile Triggers
-		var profileTrigger = localStorage["xdebugProfileTrigger"];
-		if (profileTrigger !== null)	{
-			$("#profiletrigger").val(profileTrigger);
-		} else {
-			$("#profiletrigger").val(null);
-		}
+                // Restore Disable Popup checkbox state.
+                document.getElementById('disable-popup').checked = (data.xdebugDisablePopup === '1');
+            }
+        );
+    }
 
-		// Restore Disable Popup
-		document.getElementById('disable-popup').checked = (localStorage.xdebugDisablePopup === '1') ? true : false;
-	}
+    $(function() {
+        // Handler for the IDE selection.
+        $("#ide").change(function () {
+            if ($("#ide").val() != "null") {
+                $("#idekey").prop('disabled', true);
+                $("#idekey").val($("#ide").val());
+                save_options();
+            } else {
+                $("#idekey").prop('disabled', false);
+            }
+        });
 
-	$(function()
-	{
-		$("#ide").change(function ()
-		{
-			if ($("#ide").val() != "null")
-			{
-				$("#idekey").prop('disabled', true);
-				$("#idekey").val($("#ide").val());
+        $("#idekey").change(save_options);
 
-				save_options();
-			}
-			else
-			{
-				$("#idekey").prop('disabled', false);
-			}
-		});
+        // Persist Disable Popup on change event.
+        $('#disable-popup').change(disablePopupChanged);
 
-		$("#idekey").change(save_options);
+        $('.save-button').click(save_options);
 
-		// Persist Disable Popup on onChange event
-		$('#disable-popup').change(disablePopupChanged);
+        restore_options();
+    });
 
-		$('.save-button').click(save_options);
+    /**
+     * Handler for when the Disable Popup checkbox changes.
+     */
+    function disablePopupChanged() {
+        const $disablePopupSaved = $('.disable-popup-saved');
+        $disablePopupSaved.addClass('show');
 
-		restore_options();
-	});
+        clearTimeout(disablePopupTimeout);
+        disablePopupTimeout = setTimeout(() => $disablePopupSaved.removeClass('show'), 2000);
 
-	/**
-	 * Disable Popup checkbox changed, persist it.
-	 */
-	function disablePopupChanged() {
-		const $disablePopupSaved = $('.disable-popup-saved');
+        // Persist the new setting.
+        save_options();
 
-		$disablePopupSaved.addClass('show');
-
-		// First clear interval
-		clearInterval(disablePopupTimeout);
-		// Hide after 2 seconds
-		disablePopupTimeout = setTimeout(() => $disablePopupSaved.removeClass('show'), 2000);
-
-		// Persist
-		save_options();
-
-		// We need to reload the extension, because to hide the popup
-        chrome.extension.getBackgroundPage().window.location.reload(true);
-	}
+        // Reload the extension; in MV3, background pages are service workers.
+        chrome.runtime.reload();
+    }
 
 })();

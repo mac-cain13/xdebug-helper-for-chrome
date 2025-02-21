@@ -1,109 +1,83 @@
 $(function() {
-	var ideKey = "XDEBUG_ECLIPSE";
-	var traceTrigger = ideKey;
-	var profileTrigger = ideKey;
+    // Retrieve settings from chrome.storage.local
+    chrome.storage.local.get(["xdebugIdeKey", "xdebugTraceTrigger", "xdebugProfileTrigger"], function(data) {
+        var ideKey = data.xdebugIdeKey || "XDEBUG_ECLIPSE";
+        var traceTrigger = data.xdebugTraceTrigger || ideKey;
+        var profileTrigger = data.xdebugProfileTrigger || ideKey;
 
-	// Check if localStorage is available and get the ideKey out of it if any
-	if (localStorage)
-	{
-		if (localStorage["xdebugIdeKey"])
-		{
-			ideKey = localStorage["xdebugIdeKey"];
-		}
+        // Request the current state from the active tab
+        chrome.tabs.query({ active: true, windowId: chrome.windows.WINDOW_ID_CURRENT }, function(tabs) {
+            chrome.tabs.sendMessage(
+                tabs[0].id,
+                {
+                    cmd: "getStatus",
+                    idekey: ideKey,
+                    traceTrigger: traceTrigger,
+                    profileTrigger: profileTrigger
+                },
+                function(response) {
+                    // Highlight the correct option based on the received status
+                    $('a[data-status="' + response.status + '"]').addClass("active");
+                }
+            );
+        });
 
-		if (localStorage["xdebugTraceTrigger"])
-		{
-			traceTrigger = localStorage["xdebugTraceTrigger"];
-		}
+        // Attach click handler for each option
+        $("a").on("click", function(eventObject) {
+            var newStatus = $(this).data("status");
 
-		if (localStorage["xdebugProfileTrigger"])
-		{
-			profileTrigger = localStorage["xdebugProfileTrigger"];
-		}
-	}
+            // Set the new state on the active tab
+            chrome.tabs.query({ active: true, windowId: chrome.windows.WINDOW_ID_CURRENT }, function(tabs) {
+                chrome.tabs.sendMessage(
+                    tabs[0].id,
+                    {
+                        cmd: "setStatus",
+                        status: newStatus,
+                        idekey: ideKey,
+                        traceTrigger: traceTrigger,
+                        profileTrigger: profileTrigger
+                    },
+                    function(response) {
+                        // Instead of using getBackgroundPage (not available in MV3),
+                        // send a message to the background service worker to update the icon.
+                        chrome.runtime.sendMessage(
+                            { cmd: "updateIcon", status: response.status, tabId: tabs[0].id },
+                            function() {
+                                window.close();
+                            }
+                        );
+                    }
+                );
+            });
+        });
+    });
 
-	// Request the current state from the active tab
-	chrome.tabs.query({ active: true, windowId: chrome.windows.WINDOW_ID_CURRENT }, function(tabs)
-	{
-		chrome.tabs.sendMessage(
-				tabs[0].id,
-				{
-					cmd: "getStatus",
-					idekey: ideKey,
-					traceTrigger: traceTrigger,
-					profileTrigger: profileTrigger
-				},
-				function(response)
-				{
-					// Highlight the correct option
-					$('a[data-status="' + response.status + '"]').addClass("active");
-				}
-			);
-	});
+    // Shortcuts
+    key("d", function() { $("#action-debug").click(); });
+    key("p", function() { $("#action-profile").click(); });
+    key("t", function() { $("#action-trace").click(); });
+    key("s", function() { $("#action-disable").click(); });
+    key("space,enter", function() { $("a:focus").click(); });
+    key("down,right", function() {
+        var current = $(".action:focus");
+        if (current.length === 0) {
+            $(".action:first").focus();
+        } else {
+            current.parent().next().find("a").focus();
+        }
+    });
+    key("up,left", function() {
+        var current = $(".action:focus");
+        if (current.length === 0) {
+            $(".action:last").focus();
+        } else {
+            current.parent().prev().find("a").focus();
+        }
+    });
 
-	// Attach handler when user clicks on
-	$("a").on("click", function(eventObject) {
-		var newStatus = $(this).data("status");
-
-		// Set the new state on the active tab
-		chrome.tabs.query({ active: true, windowId: chrome.windows.WINDOW_ID_CURRENT }, function(tabs)
-		{
-			chrome.tabs.sendMessage(
-				tabs[0].id,
-				{
-					cmd: "setStatus",
-					status: newStatus,
-					idekey: ideKey,
-					traceTrigger : traceTrigger,
-					profileTrigger : profileTrigger
-				},
-				function(response)
-				{
-					// Make the backgroundpage update the icon and close the popup
-					chrome.runtime.getBackgroundPage(function(backgroundPage) {
-						backgroundPage.updateIcon(response.status, tabs[0].id);
-						window.close();
-					});
-				}
-			);
-		});
-	});
-
-	// Shortcuts
-	key("d", function() { $("#action-debug").click(); });
-	key("p", function() { $("#action-profile").click(); });
-	key("t", function() { $("#action-trace").click(); });
-	key("s", function() { $("#action-disable").click(); });
-	key("space,enter", function() { $("a:focus").click(); });
-	key("down,right", function()
-	{
-		var current = $(".action:focus");
-		if (current.length === 0)
-		{
-			$(".action:first").focus();
-		}
-		else
-		{
-			current.parent().next().find("a").focus();
-		}
-	});
-	key("up,left", function()
-	{
-		var current = $(".action:focus");
-		if (current.length === 0)
-		{
-			$(".action:last").focus();
-		}
-		else
-		{
-			current.parent().prev().find("a").focus();
-		}
-	});
-
-	// Bit of a hack to prevent Chrome from focussing the first option automaticly
-	$("a").on("focus", function()
-	{
-		$(this).blur();
-		$("a").off("focus");
-	});
+    // Prevent Chrome from automatically focusing the first option
+    $("a").on("focus", function() {
+        $(this).blur();
+        $("a").off("focus");
+    });
 });
